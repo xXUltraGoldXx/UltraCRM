@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    name: API tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci-only
+          MYSQL_DATABASE: crm_test
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pci-only"
+          --health-interval=5s --health-retries=30
+    env:
+      # Doctrine appends "_test" to the database name.
+      DATABASE_URL: mysql://root:ci-only@127.0.0.1:3306/crm?serverVersion=8.4.0&charset=utf8mb4
+      JWT_PASSPHRASE: ci-only
+      MAILER_DSN: null://null
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.5"
+          extensions: pdo_mysql, gd, zip, sodium
+          coverage: none
+      - run: composer install --no-interaction --no-progress
+      - run: php bin/console lexik:jwt:generate-keypair
+      - run: php bin/console doctrine:schema:create
+        env:
+          APP_ENV: test
+      - run: vendor/bin/phpunit
+
+  docker:
+    name: Docker install
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CRM_ADMIN_PASSWORD: ci-only-password
+      CRM_DEMO: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up -d --build
+      - name: Log in and read the demo data
+        run: |
+          set -eu
+          for i in $(seq 1 60); do
+            curl -sf -o /dev/null http://127.0.0.1:8080/ && break
+            sleep 3
+          done
+          token=$(curl -sf http://127.0.0.1:8080/api/login -H 'Content-Type: application/json' \
+            -d "{\"username\":\"admin\",\"password\":\"$CRM_ADMIN_PASSWORD\"}" | jq -r .token)
+          curl -sf http://127.0.0.1:8080/api/contacts -H "Authorization: Bearer $token" | grep -q example.com
+      - if: failure()
+        run: docker compose logs
