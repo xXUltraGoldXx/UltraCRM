@@ -5,9 +5,59 @@ GDPR-oriented, self-hosted.
 
 **Backend:** Symfony 8 · API Platform 4 · MySQL · JWT
 **Frontend:** Vue 3 · Vite · Pinia
-**Tests:** 145 (47 unit, 98 integration against a real database)
+**Tests:** 153 (47 unit, 106 integration against a real database)
+
+[Quick start](#quick-start-with-docker) · [Screenshots](#screenshots) · [API](#api-examples) · [Manual installation](#manual-installation)
 
 ![Pipeline](docs/screenshots/pipeline.png)
+
+---
+
+## Quick start with Docker
+
+You need Docker with the compose plugin.
+
+```bash
+git clone https://github.com/xXUltraGoldXx/UltraCRM.git
+cd UltraCRM
+cp .env.example .env          # optional: set CRM_DEMO=1 for sample data
+docker compose up -d --build
+docker compose logs app       # shows the generated admin password, once
+```
+
+Open <http://localhost:8080> and log in as `admin`. The first start creates the
+keys and secrets, the database schema, a first tenant with a starter pipeline
+and the administrator account. Later starts leave all of that alone.
+
+| Setting in `.env` | Meaning | Default |
+|---|---|---|
+| `CRM_PORT` | port on 127.0.0.1 | `8080` |
+| `CRM_COMPANY` | name of the first tenant | `Meine Firma` |
+| `CRM_ADMIN_USER` / `CRM_ADMIN_PASSWORD` | first account, password at least 8 characters | `admin` / random |
+| `CRM_DEMO` | `1` loads invented sample data | `0` |
+| `DB_PASSWORD` | database password, letters and digits, set before the first start | `crm-local` |
+
+The app only listens on localhost. To expose it, put a reverse proxy with TLS in
+front and set `TRUSTED_PROXIES` in `.env` to its address, otherwise the lead form
+rate limit sees the proxy instead of the visitor.
+
+To manage several tenants, add a platform account:
+
+```bash
+docker compose exec app crm-console app:setup --superadmin --username=platform
+```
+
+**Back up** both volumes: `db_data` (the database) and `app_data` (keys and
+`APP_SECRET`, without which stored mail credentials cannot be decrypted).
+
+**Upgrading:** there are no migrations yet. Back up, rebuild, then review the
+SQL before applying it:
+
+```bash
+git pull && docker compose up -d --build
+docker compose exec app crm-console doctrine:schema:update --dump-sql
+docker compose exec app crm-console doctrine:schema:update --force
+```
 
 ---
 
@@ -101,7 +151,9 @@ A contact without confirmed consent is not contactable. A withdrawal always
 wins. An unknown stage type counts as *open*, not as closed. Fields that
 together form one safety mechanism are never copied individually.
 
-## Getting started
+## Manual installation
+
+PHP 8.4 or newer (`pdo_mysql`, `gd`, `zip`, `sodium`), Composer, MySQL 8 and Node 22 or newer.
 
 ```bash
 # Backend
@@ -110,6 +162,8 @@ composer install
 cp .env .env.local          # set DATABASE_URL, APP_SECRET, JWT_PASSPHRASE
 php bin/console lexik:jwt:generate-keypair
 php bin/console doctrine:schema:create
+php bin/console app:setup --company="Example Ltd"
+php bin/console app:demo:laden          # optional sample data
 
 # Frontend
 cd ../frontend
@@ -139,6 +193,8 @@ the database name ends in `_test`.
 ### Maintenance commands
 
 ```bash
+php bin/console app:setup                 # first tenant and admin
+php bin/console app:demo:laden            # invented sample data for an empty tenant
 php bin/console app:phasen:nachziehen     # backfill pipelines/stages after an upgrade
 php bin/console app:gruppen:vorlagen      # create the default permission groups
 ```
