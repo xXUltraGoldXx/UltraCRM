@@ -1,0 +1,39 @@
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: crm
+      MYSQL_USER: crm
+      MYSQL_PASSWORD: ${DB_PASSWORD:-crm-local}
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u crm -p\"$$MYSQL_PASSWORD\""]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      # Local only. Put a TLS reverse proxy in front before exposing it.
+      - "127.0.0.1:${CRM_PORT:-8080}:80"
+    environment:
+      DATABASE_URL: mysql://crm:${DB_PASSWORD:-crm-local}@db:3306/crm?serverVersion=8.4.0&charset=utf8mb4
+      CRM_COMPANY: ${CRM_COMPANY:-Meine Firma}
+      CRM_ADMIN_USER: ${CRM_ADMIN_USER:-admin}
+      CRM_ADMIN_PASSWORD: ${CRM_ADMIN_PASSWORD:-}
+      CRM_DEMO: ${CRM_DEMO:-0}
+      SYMFONY_TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+    volumes:
+      - app_data:/var/lib/crm
+
+volumes:
+  db_data:
+  app_data:
